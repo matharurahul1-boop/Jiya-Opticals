@@ -1,5 +1,6 @@
 import { COMPOSITION_DECLARATION } from './billOfSupply';
 import { Invoice, StoreProfile } from '../types';
+import { A4, buildPdf, PdfPage } from './pdf';
 
 /**
  * Renders an invoice to a shareable PNG entirely on a <canvas> — no external
@@ -303,12 +304,8 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-export async function invoiceToPngBlob(
-  inv: Invoice,
-  store: StoreProfile,
-  opts: { upiQrDataUrl?: string } = {}
-): Promise<Blob> {
-  const scale = Math.min(2, (window.devicePixelRatio || 1) * 1.5);
+/** Draws the invoice on a canvas (`scale` times the 820 px design width). */
+async function renderInvoiceCanvas(inv: Invoice, store: StoreProfile, opts: { upiQrDataUrl?: string }, scale: number): Promise<HTMLCanvasElement> {
   const qrImg = opts.upiQrDataUrl ? await loadImage(opts.upiQrDataUrl) : null;
   const sigImg = store.signatureDataUrl ? await loadImage(store.signatureDataUrl) : null;
   const probe = document.createElement('canvas').getContext('2d')!;
@@ -326,10 +323,45 @@ export async function invoiceToPngBlob(
   ctx.fillStyle = ACCENT;
   ctx.fillRect(0, 0, WIDTH, 6);
   draw(ctx, inv, store, false, qrImg, sigImg);
+  return canvas;
+}
 
+export async function invoiceToPngBlob(
+  inv: Invoice,
+  store: StoreProfile,
+  opts: { upiQrDataUrl?: string } = {}
+): Promise<Blob> {
+  const canvas = await renderInvoiceCanvas(inv, store, opts, Math.min(2, (window.devicePixelRatio || 1) * 1.5));
   return await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not render invoice image'))), 'image/png')
   );
+}
+
+/** The invoice as an A4 PDF (a long invoice continues on more pages). */
+export async function invoiceToPdfBlob(
+  inv: Invoice,
+  store: StoreProfile,
+  opts: { upiQrDataUrl?: string } = {}
+): Promise<Blob> {
+  const canvas = await renderInvoiceCanvas(inv, store, opts, 2);
+  const margin = 24;
+  const sliceHeight = Math.floor(canvas.width * ((A4.height - margin * 2) / (A4.width - margin * 2)));
+  const pages: PdfPage[] = [];
+  for (let top = 0; top < canvas.height; top += sliceHeight) {
+    const height = Math.min(sliceHeight, canvas.height - top);
+    const slice = document.createElement('canvas');
+    slice.width = canvas.width;
+    slice.height = height;
+    const ctx = slice.getContext('2d')!;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, slice.width, height);
+    ctx.drawImage(canvas, 0, top, canvas.width, height, 0, 0, canvas.width, height);
+    const jpeg = await new Promise<Blob>((resolve, reject) =>
+      slice.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not render invoice PDF'))), 'image/jpeg', 0.92)
+    );
+    pages.push({ jpeg: new Uint8Array(await jpeg.arrayBuffer()), width: slice.width, height });
+  }
+  return new Blob([buildPdf(pages, { title: `Invoice ${inv.invoiceNo}`, margin })], { type: 'application/pdf' });
 }
 
 /** Copy blob to clipboard; returns true on success. */

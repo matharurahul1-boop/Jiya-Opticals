@@ -2,6 +2,7 @@ import { usePlatformAdmin } from '../lib/platform';
 import { supabase } from '../lib/supabase';
 import { getLanguage,setLocale } from '../lib/i18n';
 import { invoiceNoPrefix, nextInvoiceNo } from '../lib/invoiceNo';
+import { invoiceDetailsProblem } from '../lib/invoiceDetails';
 import { defaultHsn } from '../lib/gst';
 import { applyExpensePayment } from '../lib/expenses';
 import { applyStockMovement, isCustomItem, catalogKey, expandCatalog, transferCatalogStock, updateCatalogProduct } from '../lib/catalog';
@@ -115,6 +116,7 @@ interface AppContextType {
   invoices: Invoice[];
   createInvoice: (invoiceData: Omit<Invoice, 'id' | 'invoiceNo' | 'date' | 'time'>, keepTagsEnabled?: string[]) => Invoice;
   updateOrderStatus: (invoiceId: string, newStatus: OrderStatus) => void;
+  updateInvoiceDetails: (invoiceId: string, details: { invoiceNo: string; date: string }) => Invoice;
   invoiceBeingEdited: Invoice | null;
   startEditInvoice: (invoice: Invoice) => void;
   cancelEditInvoice: () => void;
@@ -895,6 +897,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode; ownerId?: string
     );
   };
 
+  // Corrects a saved bill's number and date, for example a bill written the next day or a serial entered wrongly.
+  // The advance received on the bill's own date moves with it, so the Day Book stays consistent.
+  const updateInvoiceDetails = (invoiceId: string, details: { invoiceNo: string; date: string }): Invoice => {
+    if (currentUser.role !== 'Admin' && currentUser.role !== 'Shop Manager') throw new Error('Only an Admin or Shop Manager can edit a bill.');
+    const old = invoices.find((i) => i.id === invoiceId);
+    if (!old) throw new Error('This bill no longer exists.');
+    const problem = invoiceDetailsProblem({ id: invoiceId, invoiceNo: details.invoiceNo, date: details.date, today: localDate(), others: invoices });
+    if (problem) throw new Error(problem);
+    const updated: Invoice = { ...old, invoiceNo: details.invoiceNo.trim(), date: details.date };
+    setInvoices((prev) => prev.map((i) => (i.id === invoiceId ? updated : i)));
+    if (details.date !== old.date) {
+      setPayments((prev) => prev.map((pay) => (pay.invoiceId === invoiceId && pay.date === old.date ? { ...pay, date: details.date } : pay)));
+      const latestVisit = invoices.filter((i) => i.customerId === old.customerId).map((i) => (i.id === invoiceId ? details.date : i.date)).sort().pop() || details.date;
+      setCustomers((prev) => prev.map((cu) => (cu.id === old.customerId && cu.lastVisit === old.date ? { ...cu, lastVisit: latestVisit } : cu)));
+    }
+    setSelectedInvoiceForPrint((current) => (current && current.id === invoiceId ? updated : current));
+    return updated;
+  };
+
   // Editing a saved bill: Billing opens filled with it, and saving replaces the old bill (same number and date).
   const [invoiceBeingEdited, setInvoiceBeingEdited] = useState<Invoice | null>(null);
   const startEditInvoice = (invoice: Invoice) => {
@@ -1209,6 +1230,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; ownerId?: string
         invoices:scoped(invoices),
         createInvoice,
         updateOrderStatus,
+        updateInvoiceDetails,
         invoiceBeingEdited,
         startEditInvoice,
         cancelEditInvoice,

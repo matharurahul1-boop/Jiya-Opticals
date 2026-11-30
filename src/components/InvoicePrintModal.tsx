@@ -2,18 +2,24 @@ import { COMPOSITION_DECLARATION } from '../lib/billOfSupply';
 import { t } from '../lib/i18n';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Mail, MessageSquare, Printer, Share2, X, ImageDown, Loader2 } from 'lucide-react';
+import { Download, FileText, Mail, MessageSquare, Pencil, Printer, Share2, X, ImageDown, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Invoice } from '../types';
-import { invoiceToPngBlob, copyBlobToClipboard, downloadBlob } from '../lib/invoiceImage';
+import { invoiceToPngBlob, invoiceToPdfBlob, copyBlobToClipboard, downloadBlob } from '../lib/invoiceImage';
 import { resolveUpiQr } from '../lib/upiQr';
 
 export const InvoicePrintModal: React.FC = () => {
-  const { selectedInvoiceForPrint, setSelectedInvoiceForPrint, storeProfile, openEmailModal, customers, currentUser, startEditInvoice } = useApp();
+  const { selectedInvoiceForPrint, setSelectedInvoiceForPrint, storeProfile, openEmailModal, customers, currentUser, startEditInvoice, updateInvoiceDetails } = useApp();
   const [printFormat, setPrintFormat] = useState<'A4' | 'Thermal'>('A4');
   const [busyImg, setBusyImg] = useState(false);
   const [toast, setToast] = useState<{ tone: 'ok' | 'info' | 'err'; msg: string } | null>(null);
   const [upiQrSrc, setUpiQrSrc] = useState('');
+  // Editing the bill's number and date (Admin / Shop Manager).
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [noInput, setNoInput] = useState('');
+  const [dateInput, setDateInput] = useState('');
+  const [detailsError, setDetailsError] = useState('');
+  useEffect(() => { setEditingDetails(false); setDetailsError(''); }, [selectedInvoiceForPrint?.id]);
 
   useEffect(() => {
     if (!selectedInvoiceForPrint) return;
@@ -102,6 +108,31 @@ export const InvoicePrintModal: React.FC = () => {
       flash('err', 'Could not create the invoice image.');
     } finally {
       setBusyImg(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    setBusyImg(true);
+    try {
+      const blob = await invoiceToPdfBlob(inv, storeProfile, { upiQrDataUrl: upiQrSrc });
+      downloadBlob(blob, `Invoice-${inv.invoiceNo.replace(/[^\w-]+/g, '_')}.pdf`);
+      flash('ok', 'Invoice PDF downloaded ✓');
+    } catch {
+      flash('err', 'Could not create the invoice PDF.');
+    } finally {
+      setBusyImg(false);
+    }
+  };
+
+  const canEditDetails = currentUser.role === 'Admin' || currentUser.role === 'Shop Manager';
+  const openDetailsEditor = () => { setNoInput(inv.invoiceNo); setDateInput(inv.date); setDetailsError(''); setEditingDetails(true); };
+  const saveDetails = () => {
+    try {
+      updateInvoiceDetails(inv.id, { invoiceNo: noInput, date: dateInput });
+      setEditingDetails(false);
+      flash('ok', 'Invoice number and date updated ✓');
+    } catch (e) {
+      setDetailsError(e instanceof Error ? e.message : 'Could not update this bill.');
     }
   };
 
@@ -232,6 +263,17 @@ export const InvoicePrintModal: React.FC = () => {
             </button>
 
             <button
+              id="btn-pdf-invoice"
+              onClick={handleDownloadPdf}
+              disabled={busyImg}
+              className="px-2.5 sm:px-3 py-1.5 bg-white border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+              title={t("Download the invoice as a PDF file")}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{t("PDF")}</span>
+            </button>
+
+            <button
               id="btn-email-invoice"
               onClick={handleEmailInvoice}
               className="px-2.5 sm:px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
@@ -258,6 +300,23 @@ export const InvoicePrintModal: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {editingDetails && (
+          <div id="invoice-details-editor" className="no-print px-4 py-3 bg-amber-50 border-b border-amber-200 space-y-2">
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <label className="flex flex-col gap-0.5 font-semibold text-stone-700">{t("Invoice number")}
+                <input id="input-invoice-no" value={noInput} maxLength={40} onChange={(e) => { setNoInput(e.target.value); setDetailsError(''); }} className="border border-stone-300 rounded-lg px-2 py-1.5 w-64 font-mono font-normal bg-white" />
+              </label>
+              <label className="flex flex-col gap-0.5 font-semibold text-stone-700">{t("Date")}
+                <input id="input-invoice-date" type="date" value={dateInput} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => { setDateInput(e.target.value); setDetailsError(''); }} className="border border-stone-300 rounded-lg px-2 py-1.5 font-normal bg-white" />
+              </label>
+              <button id="btn-save-invoice-details" onClick={saveDetails} className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold cursor-pointer">{t("Save")}</button>
+              <button onClick={() => setEditingDetails(false)} className="px-3 py-1.5 bg-white border border-stone-300 text-stone-700 rounded-lg font-semibold cursor-pointer">{t("Cancel")}</button>
+            </div>
+            {detailsError && <p role="alert" className="text-xs text-rose-700 font-semibold">{detailsError}</p>}
+            <p className="text-[11px] text-stone-600">{t("The number must be different from every other bill. New bills continue after the highest number in the same series. Money received on the bill's old date moves to the new date.")}</p>
+          </div>
+        )}
 
         {!storeProfile.gstin?.trim() && <p className="no-print px-4 py-2 text-xs text-amber-900 bg-amber-50">GSTIN missing: add your actual GSTIN in Masters &amp; Settings &gt; Store Profile &amp; GSTIN before issuing this bill.</p>}
         {/* Printable Document Body */}
@@ -289,7 +348,13 @@ export const InvoicePrintModal: React.FC = () => {
                   <div className="inline-block bg-stone-900 text-white text-[10px] uppercase font-bold px-2.5 py-1 rounded">
                     {t("Bill of Supply")}</div>
                   <div className="mt-2 text-xs space-y-0.5">
-                    <p className="font-bold text-stone-900 text-sm">{t("Invoice #: ")}{inv.invoiceNo}</p>
+                    <p className="font-bold text-stone-900 text-sm">{t("Invoice #: ")}{inv.invoiceNo}
+                      {canEditDetails && (
+                        <button id="btn-edit-invoice-details" onClick={openDetailsEditor} aria-label={t("Edit invoice number and date")} title={t("Edit invoice number and date")} className="no-print ml-1.5 align-middle p-1 rounded text-amber-700 hover:bg-amber-100 cursor-pointer">
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                    </p>
                     <p className="text-stone-600">{t("Date: ")}{inv.date} ({inv.time})</p>
                     {inv.doctorName && (
                       <p className="text-stone-700 font-medium">{t("Ref. Doctor: ")}{inv.doctorName}</p>
