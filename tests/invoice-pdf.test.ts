@@ -52,3 +52,11 @@ test('a number already used by another bill, an empty number, and bad dates are 
   assert.match(invoiceDetailsProblem({ ...base, date: '2026-12-01' })!, /future/);
   assert.match(invoiceDetailsProblem({ ...base, date: '1999-05-05' })!, /after 1 January 2000/);
 });
+
+test('a page can have its own size and margin, such as an 80 mm slip', () => {
+  const pdf = text(buildPdf([{ jpeg: JPEG, width: 840, height: 2000, size: { width: 226.77, height: 600 }, margin: 8.5 }]));
+  assert.ok(pdf.includes('/MediaBox [0 0 226.77 600.00]'));
+  const drawW = 226.77 - 17;
+  const drawH = drawW * (2000 / 840);
+  assert.ok(pdf.includes(`q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} 8.50 ${(600 - 8.5 - drawH).toFixed(2)} cm /Im0 Do Q`));
+});

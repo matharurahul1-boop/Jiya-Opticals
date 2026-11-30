@@ -6,6 +6,7 @@ import { Download, FileText, Mail, MessageSquare, Pencil, Printer, Share2, X, Im
 import { useApp } from '../context/AppContext';
 import { Invoice } from '../types';
 import { invoiceToPngBlob, invoiceToPdfBlob, copyBlobToClipboard, downloadBlob } from '../lib/invoiceImage';
+import { elementToPdfBlob } from '../lib/htmlPdf';
 import { resolveUpiQr } from '../lib/upiQr';
 
 export const InvoicePrintModal: React.FC = () => {
@@ -114,7 +115,15 @@ export const InvoicePrintModal: React.FC = () => {
   const handleDownloadPdf = async () => {
     setBusyImg(true);
     try {
-      const blob = await invoiceToPdfBlob(inv, storeProfile, { upiQrDataUrl: upiQrSrc });
+      // The PDF is the bill exactly as it shows on screen (and prints). If the browser cannot copy it, fall back to the plain layout.
+      const sheet = document.querySelector<HTMLElement>('.invoice-preview > *');
+      let blob: Blob;
+      try {
+        if (!sheet) throw new Error('The bill is not on screen.');
+        blob = await elementToPdfBlob(sheet, { format: printFormat, title: `Invoice ${inv.invoiceNo}` });
+      } catch {
+        blob = await invoiceToPdfBlob(inv, storeProfile, { upiQrDataUrl: upiQrSrc });
+      }
       downloadBlob(blob, `Invoice-${inv.invoiceNo.replace(/[^\w-]+/g, '_')}.pdf`);
       flash('ok', 'Invoice PDF downloaded ✓');
     } catch {

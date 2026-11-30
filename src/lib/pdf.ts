@@ -3,7 +3,8 @@
  * Pages are A4 portrait; the image is scaled to the page width inside a margin.
  */
 
-export interface PdfPage { jpeg: Uint8Array; width: number; height: number }
+/** One JPEG page. `size` (points) and `margin` override the A4 page and the default margin, for example for an 80 mm slip. */
+export interface PdfPage { jpeg: Uint8Array; width: number; height: number; size?: { width: number; height: number }; margin?: number }
 
 export const A4 = { width: 595.28, height: 841.89 };
 
@@ -40,11 +41,13 @@ export function buildPdf(pages: PdfPage[], opts: { title?: string; margin?: numb
   object(2, [`<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${pages.length} >>`]);
   pages.forEach((page, i) => {
     const pageNo = 3 + i * 3, contentNo = pageNo + 1, imageNo = pageNo + 2;
-    const drawW = A4.width - margin * 2;
+    const size = page.size ?? A4;
+    const pageMargin = page.margin ?? margin;
+    const drawW = size.width - pageMargin * 2;
     const drawH = drawW * (page.height / page.width);
-    const x = margin, y = A4.height - margin - drawH;
+    const x = pageMargin, y = size.height - pageMargin - drawH;
     const content = `q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im0 Do Q`;
-    object(pageNo, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] /Resources << /XObject << /Im0 ${imageNo} 0 R >> >> /Contents ${contentNo} 0 R >>`]);
+    object(pageNo, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size.width.toFixed(2)} ${size.height.toFixed(2)}] /Resources << /XObject << /Im0 ${imageNo} 0 R >> >> /Contents ${contentNo} 0 R >>`]);
     object(contentNo, [`<< /Length ${content.length} >>\nstream\n${content}\nendstream`]);
     object(imageNo, [
       `<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpeg.length} >>\nstream\n`,
