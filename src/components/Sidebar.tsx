@@ -25,6 +25,7 @@ import { GlobalSearch } from './GlobalSearch';
 import { ProfileMenu } from './ProfileMenu';
 import { ReferButton } from './ReferButton';
 import { openGuide } from './GuideModal';
+import { SyncStatus } from './SyncStatus';
 
 interface NavItem {
   id: NavTab;
@@ -290,6 +291,7 @@ export const Sidebar: React.FC = () => {
 
         {/* App guide + Refer & earn */}
         <div className="px-2.5 pb-2.5 space-y-2">
+          <SyncStatus compact={sidebarCollapsed} />
           <button
             onClick={openGuide}
             title={sidebarCollapsed ? (language === 'EN' ? 'App guide' : 'ऐप गाइड') : undefined}

@@ -208,6 +208,12 @@ interface AppContextType {
 
   // Cloud workspace controls (surfaced in the profile menu)
   cloudError: string;
+  /** When this screen last matched the server (cloud only). */
+  syncedAt: Date | null;
+  /** Fetch the latest data from the server now (after any pending save). */
+  syncNow: () => Promise<'applied' | 'same' | 'skipped' | 'conflict'>;
+  /** Resolves true once the latest change is saved to the server, false if that failed or is taking too long. */
+  waitForSave: () => Promise<boolean>;
   retryCloudSave: () => void;
   downloadBackup: () => void;
   cloudIsDirty: () => boolean;
@@ -1300,6 +1306,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; ownerId?: string
         resetToFactoryDefaults,
 
         cloudError: cloud.error,
+        syncedAt: cloud.syncedAt,
+        syncNow: cloud.refreshNow,
+        waitForSave: ownerId ? cloud.flush : async () => true,
         retryCloudSave: cloud.retry,
         downloadBackup: cloud.download,
         cloudIsDirty: cloud.isDirty,

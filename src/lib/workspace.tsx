@@ -87,34 +87,43 @@ export function useCloudSave(ownerId: string | undefined, initialVersion: number
   const conflict = useRef(false);
   const failed = useRef(false);
   const [locked, setLocked] = useState(false);
+  // When this screen last matched the server (a save or a check that found nothing new).
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+  const refreshRef = useRef<(() => Promise<'applied' | 'same' | 'skipped' | 'conflict'>) | undefined>(undefined);
   useEffect(() => {
     if (!ownerId) return;
     let active = true;
     let checking = false;
-    const refresh = async () => {
-      if (running.current || locked || checking) return;
+    const refresh = async (): Promise<'applied' | 'same' | 'skipped' | 'conflict'> => {
+      if (running.current || locked || checking) return 'skipped';
       checking = true;
       try {
         const checkedVersion = version.current;
         const { data, error } = await supabase!.rpc('optical_team_load', { team_owner: ownerId });
-        if (!active || running.current || version.current !== checkedVersion) return;
+        if (!active || running.current || version.current !== checkedVersion) return 'skipped';
         if (data && data.version !== checkedVersion && latest.current === saved.current && applyRemote.current) {
           const normalized = JSON.parse(latest.current);
           for (const key of Object.keys(normalized)) normalized[key] = data.data[key] ?? (Array.isArray(normalized[key]) ? [] : normalized[key]);
           const next = JSON.stringify(normalized);
           version.current = data.version; saved.current = next; latest.current = next;
-          applyRemote.current(normalized, data.user); setStatus('Saved to Supabase');
+          applyRemote.current(normalized, data.user); setStatus('Saved to Supabase'); setSyncedAt(new Date());
+          return 'applied';
         } else if (error?.code === '42501' || error?.code === 'PT409' || (data && data.version !== checkedVersion)) {
           conflict.current = true; failed.current = true; setLocked(true);
           setStatus('Reload required');
           setError(error ? 'Your store access has changed. Reload to continue.' : 'The store or shop assignments changed in another session. Download any unsaved data, then reload.');
+          return 'conflict';
         }
+        if (data && !error) { setSyncedAt(new Date()); return 'same'; }
+        return 'skipped';
       } catch {
         // A temporary offline state must not discard local edits or revoke access.
+        return 'skipped';
       } finally { checking = false; }
     };
+    refreshRef.current = refresh;
     const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
-    const timer = window.setInterval(refresh, 30000);
+    const timer = window.setInterval(refresh, 15000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -146,7 +155,7 @@ export function useCloudSave(ownerId: string | undefined, initialVersion: number
             if (conflict.current) setLocked(true);
             throw new Error(conflict.current ? 'Another session changed this store. Download your unsaved data, then reload before editing again.' : error!.message);
           }
-          version.current = data; saved.current = payload;
+          version.current = data; saved.current = payload; setSyncedAt(new Date());
         } while (latest.current !== saved.current && !disposed);
         if (!disposed) setStatus('Saved to Supabase');
       } catch (e) {
@@ -156,9 +165,25 @@ export function useCloudSave(ownerId: string | undefined, initialVersion: number
     }, 350);
     return () => { disposed = true; window.clearInterval(timer); };
   }, [ownerId, retry]);
+  const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+  // Press "Refresh": let any pending save finish first, then fetch the latest data from the server.
+  const refreshNow = async (): Promise<'applied' | 'same' | 'skipped' | 'conflict'> => {
+    for (let i = 0; i < 30 && (running.current || latest.current !== saved.current) && !failed.current && !conflict.current; i++) await sleep(200);
+    return (await refreshRef.current?.()) ?? 'skipped';
+  };
+  // After a change: true once it has been saved to the server, false if it failed or is still waiting after ~10 s.
+  const flush = async (): Promise<boolean> => {
+    await sleep(800);
+    for (let i = 0; i < 48; i++) {
+      if (failed.current || conflict.current) return false;
+      if (!running.current && latest.current === saved.current) return true;
+      await sleep(200);
+    }
+    return false;
+  };
   const download = () => {
     const url = URL.createObjectURL(new Blob([latest.current], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = 'jiya-opticals-backup.json'; link.click(); URL.revokeObjectURL(url);
   };
-  return { locked, status: saved.current !== serialized && !error ? 'Saving…' : status, error, retry: () => { failed.current = false; setRetry(n => n + 1); }, download, isDirty: () => latest.current !== saved.current };
+  return { locked, syncedAt, refreshNow, flush, status: saved.current !== serialized && !error ? 'Saving…' : status, error, retry: () => { failed.current = false; setRetry(n => n + 1); }, download, isDirty: () => latest.current !== saved.current };
 }

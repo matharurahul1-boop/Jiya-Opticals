@@ -1,6 +1,6 @@
 import { t } from '../lib/i18n';
 import { NumberInput } from './NumberInput';
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -25,10 +25,11 @@ import { useApp } from '../context/AppContext';
 import { Product, ProductCategory } from '../types';
 import { catalogKey } from '../lib/catalog';
 import { findScannedProduct, scannedUnitCode } from '../lib/barcodes';
-import { PRODUCT_CATEGORIES, SUGGESTED_CONTACT_LENS_BRANDS, SUGGESTED_EYEWEAR_BRANDS, defaultHsn, DEFAULT_HSN } from '../lib/gst';
+import { PRODUCT_CATEGORIES, defaultHsn, DEFAULT_HSN } from '../lib/gst';
 import { isPlaceholderSku, skuPrefix, suggestSku } from '../lib/sku';
 import { Row, useAsk } from './ConfirmDialog';
-import { COATINGS, INDEXES, LENS_COMPANIES, LENS_TYPES, isLensCategory, lensVariantKey } from '../lib/lens';
+import { COATINGS, INDEXES, LENS_TYPES, isLensCategory, lensVariantKey } from '../lib/lens';
+import { brandSuggestions } from '../lib/brands';
 
 export const InventoryManager: React.FC = () => {
   const { 
@@ -37,6 +38,7 @@ export const InventoryManager: React.FC = () => {
     addMultipleProducts,
     updateProduct, 
     deleteProduct, 
+    waitForSave,
     adjustStock, 
     transferStock,
     currentUser,
@@ -142,6 +144,9 @@ export const InventoryManager: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAddModal, editingProduct, skuAuto, formData.category, formData.brand, formData.modelNo, formData.name, formData.color, formData.mrp, formData.power, formData.lensIndex, formData.coating]);
 
+  // Brands for the dropdown: the starter list plus every brand already used on this kind of material.
+  const brandOptions = useMemo(() => brandSuggestions(formData.category, products), [formData.category, products]);
+
   // Older materials saved with a numeric placeholder (890xxxxxxxxx) can be re-coded to the common SKU style.
   // Anything with printed tags or tagged sales keeps its code, because the stickers already carry it.
   const placeholderCatalogs = (() => {
@@ -197,7 +202,18 @@ export const InventoryManager: React.FC = () => {
     });
     if (!ok) return;
     try { deleteProduct(p.id, { withStock: total > 0 }); }
-    catch (e) { await ask({ title: 'Could not delete this item', notice: true, body: <p>{e instanceof Error ? e.message : 'Please try again.'}</p> }); }
+    catch (e) { await ask({ title: 'Could not delete this item', notice: true, body: <p>{e instanceof Error ? e.message : 'Please try again.'}</p> }); return; }
+    if (!isCloud) return;
+    // Say clearly whether the delete reached the server: other shops only see it once it has.
+    const saved = await waitForSave();
+    await ask({
+      title: saved ? 'Deleted and saved' : 'Deleted here, but not saved yet',
+      notice: true,
+      danger: !saved,
+      body: saved
+        ? <p><strong>{p.name}</strong> is removed from every shop and the change is saved. Other users see it within a few seconds, or at once when they press Refresh.</p>
+        : <p>The item is gone on this screen, but the change has not reached the server yet. Look at the red message at the top, press Retry save, and keep this page open until it says Synced.</p>,
+    });
   };
 
   const handleStandardiseSkus = async () => {
@@ -998,7 +1014,7 @@ export const InventoryManager: React.FC = () => {
                     className="w-full bg-stone-50 border border-stone-300 rounded-lg p-2 text-stone-900"
                   />
                   <datalist id="brand-suggestions">
-                    {(formData.category === 'Contact Lens' ? SUGGESTED_CONTACT_LENS_BRANDS : isLensCategory(formData.category) ? LENS_COMPANIES : ['Frames','Sunglasses'].includes(formData.category) ? SUGGESTED_EYEWEAR_BRANDS : []).map((b) => (
+                    {brandOptions.map((b) => (
                       <option key={b} value={b} />
                     ))}
                   </datalist>

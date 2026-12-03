@@ -53,7 +53,7 @@ test('cloud refresh applies server role on mobile resume and preserves unsaved e
   assert.equal(applied[1].user.role, 'Shop Manager');
   render({ shops: ['a'], unsaved: true });
   response = { data: { version: 4, data: { shops: ['b'] }, user: { role: 'Admin' } } };
-  await timers.get(30000)!();
+  await timers.get(15000)!();
   assert.equal(applied.length, 2, 'do not overwrite edits when permissions change');
   assert.ok(states.includes('Reload required'));
   cleanup.forEach(fn => fn?.());

@@ -21,6 +21,7 @@ import {
 import { NavTab, useApp } from '../context/AppContext';
 import { ReferButton } from './ReferButton';
 import { openGuide } from './GuideModal';
+import { SyncStatus } from './SyncStatus';
 
 interface MenuItem {
   id: NavTab;
@@ -168,6 +169,7 @@ export const FloatingMenu: React.FC = () => {
                   </span>
                 </button>
               </div>
+              <SyncStatus className="mt-3" />
               <ReferButton email={currentUser.email} name={currentUser.name} className="mt-3" />
             </div>
           </div>
