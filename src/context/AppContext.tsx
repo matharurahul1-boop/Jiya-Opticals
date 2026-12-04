@@ -5,7 +5,7 @@ import { invoiceNoPrefix, nextInvoiceNo } from '../lib/invoiceNo';
 import { invoiceDetailsProblem } from '../lib/invoiceDetails';
 import { defaultHsn } from '../lib/gst';
 import { applyExpensePayment } from '../lib/expenses';
-import { applyStockMovement, isCustomItem, catalogKey, expandCatalog, transferCatalogStock, updateCatalogProduct } from '../lib/catalog';
+import { applyStockMovement, detachFromRecords, isCustomItem, catalogKey, expandCatalog, recordsUsing, transferCatalogStock, updateCatalogProduct } from '../lib/catalog';
 import { Snapshot, useCloudSave } from '../lib/workspace';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
@@ -100,7 +100,8 @@ interface AppContextType {
   addMultipleProducts: (newProductsList: Omit<Product, 'id'>[]) => number;
   updateProduct: (product: Product) => void;
   deleteCustomer: (customerId: string) => void;
-  deleteProduct: (id: string, options?: { withStock?: boolean }) => void;
+  /** `detachRecords` allows deleting a material that saved bills or purchases name: those lines are kept as plain lines. */
+  deleteProduct: (id: string, options?: { withStock?: boolean; detachRecords?: boolean }) => void;
   adjustStock: (id: string, newQty: number) => void;
   reserveTagSerials: (productId: string, count: number, from?: number) => number;
   setTagDisabled: (productId: string, unit: string, disabled: boolean) => void;
@@ -713,13 +714,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode; ownerId?: string
 
   // A material on a saved bill or purchase cannot be deleted (those records point to it). One that only has stock can be,
   // when the caller says so (the stock is removed with it).
-  const deleteProduct = (id: string, options: { withStock?: boolean } = {}) => {
+  const deleteProduct = (id: string, options: { withStock?: boolean; detachRecords?: boolean } = {}) => {
     assertAdmin();
     const material=products.find(p=>p.id===id); if(!material)return;
     const ids=products.filter(p=>catalogKey(p)===catalogKey(material)).map(p=>p.id);
-    if([...invoices,...purchases].some(doc=>doc.items.some(i=>ids.includes(i.productId)))) throw new Error('This item is on saved bills or purchases, so it cannot be deleted.');
+    const onRecords=recordsUsing(invoices,ids).length>0||recordsUsing(purchases,ids).length>0;
+    if(onRecords&&!options.detachRecords) throw new Error('This item is on saved bills or purchases, so it cannot be deleted.');
     if(!options.withStock && products.some(p=>ids.includes(p.id)&&p.stockQty!==0)) throw new Error('This item still has stock. Set the stock to 0 first, or delete it together with its stock.');
     setProducts(prev=>prev.filter(p=>!ids.includes(p.id)));
+    if(onRecords){
+      setInvoices(prev=>detachFromRecords(prev,ids));
+      setPurchases(prev=>detachFromRecords(prev,ids));
+    }
   };
 
   // Hands out the next per-piece tag serials for a material (shared across its shop rows)

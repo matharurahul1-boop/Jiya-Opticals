@@ -2,6 +2,23 @@ import type { Product } from '../types';
 
 /** Lenses typed in at billing time are not in Inventory, so they never touch stock. */
 export const isCustomItem = (productId: string) => productId.startsWith('custom:');
+
+/** Saved bills / purchases that have a line for any of these materials. */
+export const recordsUsing = <T extends { items: { productId: string }[] }>(docs: T[], ids: Iterable<string>): T[] => {
+  const used = new Set(ids);
+  return docs.filter((doc) => doc.items.some((i) => used.has(i.productId)));
+};
+
+/**
+ * Lets a material be deleted although bills and purchases name it: those lines stop pointing at the material
+ * and become plain lines (the same name, quantity, rate, GST and total), so every saved amount stays as it was.
+ */
+export function detachFromRecords<T extends { items: { productId: string }[] }>(docs: T[], ids: Iterable<string>): T[] {
+  const gone = new Set(ids);
+  return docs.map((doc) => (doc.items.some((i) => gone.has(i.productId))
+    ? { ...doc, items: doc.items.map((i) => (gone.has(i.productId) ? { ...i, productId: `custom:removed-${i.productId}` } : i)) }
+    : doc));
+}
 export const catalogKey = (p: Product) => p.catalogId || `catalog-${p.id}`;
 const identity = (p: Product) => p.barcode ? JSON.stringify([p.barcode,p.name,p.category,p.brand,p.modelNo,p.color,p.size || '']) : p.id;
 

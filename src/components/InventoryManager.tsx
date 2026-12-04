@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Product, ProductCategory } from '../types';
-import { catalogKey } from '../lib/catalog';
+import { catalogKey, recordsUsing } from '../lib/catalog';
 import { findScannedProduct, scannedUnitCode } from '../lib/barcodes';
 import { PRODUCT_CATEGORIES, defaultHsn, DEFAULT_HSN } from '../lib/gst';
 import { isPlaceholderSku, skuPrefix, suggestSku } from '../lib/sku';
@@ -168,26 +168,21 @@ export const InventoryManager: React.FC = () => {
         <Row label="Barcode" value={<span className="font-mono text-xs">{p.barcode}</span>} />
       </div>
     );
-    if (onBills) {
-      await ask({
-        title: 'This item cannot be deleted',
-        notice: true,
-        body: (
-          <>
-            {summary}
-            <p>It is on saved bills or purchases, and those records point to it. To stop using it, set its stock to <strong>0</strong> (tap the quantity in the shop box). It will stay in the list for your records.</p>
-          </>
-        ),
-      });
-      return;
-    }
+    const billCount = recordsUsing(invoices, ids).length;
+    const purchaseCount = recordsUsing(purchases, ids).length;
     const ok = await ask({
-      title: total > 0 ? 'Delete this item with its stock?' : 'Delete this item?',
+      title: onBills ? 'Delete this item? It is on saved bills' : total > 0 ? 'Delete this item with its stock?' : 'Delete this item?',
       danger: true,
-      confirmLabel: total > 0 ? 'Delete with stock' : 'Delete item',
+      confirmLabel: onBills ? 'Delete item, keep bills' : total > 0 ? 'Delete with stock' : 'Delete item',
       body: (
         <>
           {summary}
+          {onBills && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 text-amber-900 p-3 space-y-1">
+              <p className="font-semibold">It is on {billCount > 0 ? `${billCount} saved bill${billCount === 1 ? '' : 's'}` : ''}{billCount > 0 && purchaseCount > 0 ? ' and ' : ''}{purchaseCount > 0 ? `${purchaseCount} purchase${purchaseCount === 1 ? '' : 's'}` : ''}.</p>
+              <p>Those stay exactly as they are: the same amounts, GST and totals. On them this item shows as a plain line (its name, quantity and price) and is no longer linked to Inventory.</p>
+            </div>
+          )}
           {total > 0 ? (
             <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 p-3 space-y-1">
               <p className="font-semibold">This item still has {total} unit{total === 1 ? '' : 's'} in stock. They will be removed too:</p>
@@ -201,7 +196,7 @@ export const InventoryManager: React.FC = () => {
       ),
     });
     if (!ok) return;
-    try { deleteProduct(p.id, { withStock: total > 0 }); }
+    try { deleteProduct(p.id, { withStock: total > 0, detachRecords: onBills }); }
     catch (e) { await ask({ title: 'Could not delete this item', notice: true, body: <p>{e instanceof Error ? e.message : 'Please try again.'}</p> }); return; }
     if (!isCloud) return;
     // Say clearly whether the delete reached the server: other shops only see it once it has.
