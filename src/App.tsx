@@ -28,6 +28,10 @@ import { ManualEmailModal } from './components/ManualEmailModal';
 // import { DrishtiSyncPanel } from './components/DrishtiSyncPanel';
 import { FloatingMenu } from './components/FloatingMenu';
 import { GuideModal } from './components/GuideModal';
+import { FestiveProvider } from '@handysolver/festive';
+
+// Which festival is on comes from the shared Festival API (the festival-api project). If it can't be reached, nothing shows.
+const FESTIVAL_API_URL = import.meta.env.VITE_FESTIVAL_API_URL || 'https://festival-api-coral.vercel.app';
 
 const MainLayout: React.FC = () => {
   const { activeTab, canAccessTab, shops, currentUser, selectedShopFilter, setSelectedShopFilter, ownerId, saveStatus } = useApp();
@@ -38,6 +42,7 @@ const MainLayout: React.FC = () => {
   </div>;
 
   return (
+    <FestiveProvider app="jiya-opticals" apiUrl={FESTIVAL_API_URL} theme="light">
     <div className="h-screen overflow-hidden bg-[#f4f8f8] text-stone-900 flex flex-col font-sans selection:bg-amber-500 selection:text-white">
       {/* Slim top strip on phones only */}
       <MobileTopBar />
@@ -85,6 +90,7 @@ const MainLayout: React.FC = () => {
       <ManualEmailModal />
       <GuideModal />
     </div>
+    </FestiveProvider>
   );
 };
 
