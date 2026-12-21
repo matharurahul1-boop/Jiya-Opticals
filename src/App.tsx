@@ -31,7 +31,8 @@ import { GuideModal } from './components/GuideModal';
 
 const MainLayout: React.FC = () => {
   const { activeTab, canAccessTab, shops, currentUser, selectedShopFilter, setSelectedShopFilter, ownerId, saveStatus } = useApp();
-  const needsShop = shops.length > 1 && selectedShopFilter === 'all' && ['billing', 'eyetesting', 'customers', 'followups'].includes(activeTab);
+  // Staff see one shop's stock at a time (only the admin has the all-shops view), so they pick the shop first.
+  const needsShop = shops.length > 1 && selectedShopFilter === 'all' && ['billing', 'eyetesting', 'customers', 'followups', ...(currentUser.role === 'Admin' ? [] : ['inventory'])].includes(activeTab);
   if (!shops.length) return <div className="min-h-screen bg-[#f4f8f8]">
     <div className="p-5 bg-amber-50"><h1 className="text-2xl font-bold">Welcome to your business</h1><p>{currentUser.role === 'Admin' ? 'Create your first shop below. Then use Team & Access to assign members.' : 'No shops are assigned to you yet. Ask your admin to assign a shop, then reload.'}</p></div>
     {currentUser.role === 'Admin' && <MastersConfig startTab="Shops" />}

@@ -3,6 +3,14 @@ import type { Product } from '../types';
 /** Lenses typed in at billing time are not in Inventory, so they never touch stock. */
 export const isCustomItem = (productId: string) => productId.startsWith('custom:');
 
+/** The stock rows of a material that belong in a view: every shop's row, or only the chosen shop's. */
+export const materialRows = (products: Product[], product: Product, shopFilter: string): Product[] =>
+  products.filter((p) => catalogKey(p) === catalogKey(product) && (shopFilter === 'all' || p.shopId === shopFilter));
+
+/** Of a material that was found by a scan or search, the row of the chosen shop (so its stock is that shop's), else the row found. */
+export const rowInShop = (products: Product[], found: Product, shopFilter: string): Product =>
+  shopFilter === 'all' ? found : materialRows(products, found, shopFilter)[0] ?? found;
+
 /** Saved bills / purchases that have a line for any of these materials. */
 export const recordsUsing = <T extends { items: { productId: string }[] }>(docs: T[], ids: Iterable<string>): T[] => {
   const used = new Set(ids);

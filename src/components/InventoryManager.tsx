@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Product, ProductCategory } from '../types';
-import { catalogKey, recordsUsing } from '../lib/catalog';
+import { catalogKey, materialRows, recordsUsing, rowInShop } from '../lib/catalog';
 import { findScannedProduct, scannedUnitCode } from '../lib/barcodes';
 import { PRODUCT_CATEGORIES, defaultHsn, DEFAULT_HSN } from '../lib/gst';
 import { isPlaceholderSku, skuPrefix, suggestSku } from '../lib/sku';
@@ -70,7 +70,8 @@ export const InventoryManager: React.FC = () => {
     const found = findScannedProduct(products, raw);
     if (!found) { setScanMsg(`No material found for code "${raw.trim()}".`); setScanMiss(raw.trim()); setScanned(null); return; }
     setScanMsg(''); setScanMiss('');
-    setScanned({ product: found, unit: scannedUnitCode(products, raw) });
+    // Show the chosen shop's own stock, not whichever shop's row was found first.
+    setScanned({ product: rowInShop(products, found, inventoryShopFilter), unit: scannedUnitCode(products, raw) });
   };
 
   // A shared material auto-gets a zero-stock row in every shop; a row for a shop that
@@ -90,7 +91,8 @@ export const InventoryManager: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
-  const [inventoryShopFilter, setInventoryShopFilter] = useState<string>(selectedShopFilter);
+  // Only the admin has an all-shops view; everyone else always sees one shop's stock.
+  const [inventoryShopFilter, setInventoryShopFilter] = useState<string>(selectedShopFilter === 'all' && currentUser.role !== 'Admin' && shops.length ? shops[0].id : selectedShopFilter);
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
@@ -730,7 +732,7 @@ export const InventoryManager: React.FC = () => {
             onChange={(e) => setInventoryShopFilter(e.target.value)}
             className="bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 font-bold text-stone-900 outline-none focus:border-amber-600"
           >
-            <option value="all">{t("🏢 All Shops & Warehouses (Consolidated)")}</option>
+            {currentUser.role === 'Admin' && <option value="all">{t("🏢 All Shops & Warehouses (Consolidated)")}</option>}
             {shops.map((s) => (
               <option key={s.id} value={s.id}>
                 📍 {s.name} ({s.city})
@@ -879,7 +881,7 @@ export const InventoryManager: React.FC = () => {
       {/* Scanned tag details */}
       {scanned && (() => {
         const { product: sp, unit } = scanned;
-        const rows = products.filter((p) => catalogKey(p) === catalogKey(sp));
+        const rows = materialRows(products, sp, inventoryShopFilter);
         const sold = unit ? rows.some((r) => r.soldUnitCodes?.includes(unit)) : false;
         const disabled = unit ? rows.some((r) => r.disabledUnitCodes?.includes(unit)) : false;
         const soldOn = unit ? invoices.find((inv) => inv.items.some((it) => it.unitCodes?.includes(unit))) : undefined;
@@ -909,7 +911,7 @@ export const InventoryManager: React.FC = () => {
                 <div><dt className="text-stone-400 uppercase text-[10px]">HSN</dt><dd>{sp.hsnCode || '-'}</dd></div>
               </dl>
               <div>
-                <p className="text-[10px] uppercase text-stone-400 mb-1">{t("Stock by shop")}</p>
+                <p className="text-[10px] uppercase text-stone-400 mb-1">{inventoryShopFilter === 'all' ? t("Stock by shop") : `${t("Stock in")} ${(shops.find((s) => s.id === inventoryShopFilter)?.name || '').split(' - ')[0]}`}</p>
                 <div className="space-y-1">
                   {rows.map((r) => (
                     <div key={r.id} className="flex justify-between bg-stone-50 border border-stone-200 rounded-lg px-3 py-1.5 text-xs">
