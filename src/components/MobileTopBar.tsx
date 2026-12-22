@@ -4,13 +4,15 @@ import { ArrowLeft, Glasses } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { GlobalSearch } from './GlobalSearch';
 import { ProfileMenu } from './ProfileMenu';
+import { FestiveSurface, FestiveGarland } from '@handysolver/festive';
 
 /** Slim top strip for phones (the sidebar is hidden below md). */
 export const MobileTopBar: React.FC = () => {
   const { storeProfile, activeTab, setActiveTab } = useApp();
   const onDashboard = activeTab === 'dashboard';
   return (
-    <header className="md:hidden sticky top-0 z-30 bg-white/90 backdrop-blur-xl border-b border-stone-200/80 px-3 py-2 flex items-center gap-2">
+    <header className="md:hidden sticky top-0 z-30 isolate bg-white/90 backdrop-blur-xl border-b border-stone-200/80 px-3 py-2 flex items-center gap-2">
+      <FestiveSurface />
       {onDashboard ? (
         <button
           onClick={() => setActiveTab('dashboard')}
@@ -34,6 +36,7 @@ export const MobileTopBar: React.FC = () => {
         <GlobalSearch placeholder={t("Search…")} />
       </div>
       <ProfileMenu variant="bar" />
+      <FestiveGarland />
     </header>
   );
 };
