@@ -75,7 +75,11 @@ export function CloudWorkspace({ ownerId, children }: { ownerId: string; childre
 export function useCloudSave(ownerId: string | undefined, initialVersion: number, snapshot: Snapshot, onRemote?: (data: Snapshot, user: WorkspaceAccess['user']) => void) {
   const applyRemote = useRef(onRemote);
   applyRemote.current = onRemote;
-  const serialized = JSON.stringify(snapshot);
+  // Turning a large store into text takes real time, so do it only when one of its lists actually changed.
+  const memo = useRef<{ values: unknown[]; text: string } | undefined>(undefined);
+  const values = Object.values(snapshot);
+  if (!memo.current || memo.current.values.length !== values.length || values.some((v, i) => v !== memo.current!.values[i])) memo.current = { values, text: JSON.stringify(snapshot) };
+  const serialized = memo.current.text;
   const version = useRef(initialVersion);
   const saved = useRef(initialVersion ? serialized : '');
   const latest = useRef(serialized);
@@ -123,7 +127,8 @@ export function useCloudSave(ownerId: string | undefined, initialVersion: number
     };
     refreshRef.current = refresh;
     const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
-    const timer = window.setInterval(refresh, 15000);
+    // The whole store is fetched each time, so: not too often, and not for a tab nobody is looking at.
+    const timer = window.setInterval(() => (document.visibilityState === 'hidden' ? undefined : refresh()), 30000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', onVisible);
     return () => {

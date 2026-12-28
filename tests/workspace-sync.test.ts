@@ -62,14 +62,14 @@ test('"Refresh now" fetches the server copy: applies it when it changed, and say
   assert.deepEqual(h.applied[0].data.products, ['a']);
 });
 
-test('the screen is checked against the server every 15 seconds', async () => {
+test('the screen is checked against the server every 30 seconds', async () => {
   const h = harness();
   h.render({ products: [] });
   h.mount();
-  assert.ok(h.timers.has(15000), 'a refresh runs every 15 s');
-  assert.ok(!h.timers.has(30000));
+  assert.ok(h.timers.has(30000), 'a refresh runs every 30 s');
+  assert.ok(!h.timers.has(15000));
   h.response.value = { data: { version: 2, data: { products: ['x'] }, user: { role: 'Admin' } } };
-  await h.timers.get(15000)!();
+  await h.timers.get(30000)!();
   assert.deepEqual(h.applied[0].data.products, ['x']);
 });
 

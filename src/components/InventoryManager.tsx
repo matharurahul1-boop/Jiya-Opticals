@@ -1,6 +1,6 @@
 import { t } from '../lib/i18n';
 import { NumberInput } from './NumberInput';
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -30,6 +30,8 @@ import { isPlaceholderSku, skuPrefix, suggestSku } from '../lib/sku';
 import { Row, useAsk } from './ConfirmDialog';
 import { COATINGS, INDEXES, LENS_TYPES, isLensCategory, lensVariantKey } from '../lib/lens';
 import { brandSuggestions } from '../lib/brands';
+import { DelayedInput } from './DelayedInput';
+import { groupByMaterial, isStockedHere, savedModel, savedValues } from '../lib/inventoryView';
 
 export const InventoryManager: React.FC = () => {
   const { 
@@ -91,6 +93,15 @@ export const InventoryManager: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
+  const [rackQuery, setRackQuery] = useState('');
+  // Materials this centre has never had (only the empty row every shop gets) stay out of its list unless asked for.
+  const [showUnstocked, setShowUnstocked] = useState(false);
+  // A long catalogue is drawn a screenful at a time, so typing and opening the page stay quick.
+  const [visibleCount, setVisibleCount] = useState(100);
+  const search = useDeferredValue(searchQuery.trim().toLowerCase());
+  const rack = useDeferredValue(rackQuery.trim().toLowerCase());
+  // Set once a saved model has filled the form, to say so.
+  const [filledModel, setFilledModel] = useState('');
   // Only the admin has an all-shops view; everyone else always sees one shop's stock.
   const [inventoryShopFilter, setInventoryShopFilter] = useState<string>(selectedShopFilter === 'all' && currentUser.role !== 'Admin' && shops.length ? shops[0].id : selectedShopFilter);
 
@@ -266,26 +277,28 @@ export const InventoryManager: React.FC = () => {
     setShowAddFrameType(false);
   };
 
-  const filteredProducts = products.filter((p) => {
+  const matching = products.filter((p) => {
     const matchesShop =
       inventoryShopFilter === 'all' ||
       !p.shopId ||
       p.shopId === 'all' ||
       p.shopId === inventoryShopFilter;
     const matchesCategory = selectedCategory === 'All' || p.category === selectedCategory;
-    const matchesSearch =
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.brand.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.modelNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.color || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.barcode.includes(searchQuery);
+    const matchesSearch = !search ||
+      [p.name, p.brand, p.modelNo, p.color, p.barcode, p.location].some((x) => (x || '').toLowerCase().includes(search));
+    const matchesRack = !rack || (p.location || '').toLowerCase().includes(rack);
     const matchesLowStock = !showLowStockOnly || isLowStockRow(p);
 
-    return matchesShop && matchesCategory && matchesSearch && matchesLowStock;
-  }).sort((a, b) => a.name.trim().localeCompare(b.name.trim(), 'en', { sensitivity: 'base', numeric: true }));
-  const materialGroups = Array.from(new Set(filteredProducts.map(catalogKey))).map(id=>({
-    id, rows:filteredProducts.filter(p=>catalogKey(p)===id),
-  }));
+    return matchesShop && matchesCategory && matchesSearch && matchesRack && matchesLowStock;
+  });
+  const oneShop = inventoryShopFilter !== 'all';
+  const stocked = oneShop ? matching.filter((p) => isStockedHere(p, carriedProductIds)) : matching;
+  const hiddenCount = matching.length - stocked.length;
+  const byName = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  const filteredProducts = [...(showUnstocked ? matching : stocked)].sort((a, b) => byName.compare(a.name.trim(), b.name.trim()));
+  const materialGroups = groupByMaterial(filteredProducts);
+  useEffect(() => { setVisibleCount(100); }, [search, rack, selectedCategory, inventoryShopFilter, showLowStockOnly]);
+  const racks = useMemo(() => savedValues(products.filter((p) => inventoryShopFilter === 'all' || p.shopId === inventoryShopFilter), 'location', undefined, 200).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), [products, inventoryShopFilter]);
 
   // Brand → model number → colour codes: materials of one model sit together under a model heading.
   const modelGroups = (() => {
@@ -300,6 +313,9 @@ export const InventoryManager: React.FC = () => {
     }
     return order.map((k) => map.get(k)!);
   })();
+  const shownGroups: typeof modelGroups = [];
+  for (let count = 0, i = 0; i < modelGroups.length && count < visibleCount; i++) { shownGroups.push(modelGroups[i]); count += modelGroups[i].materials.length; }
+  const shownCount = shownGroups.reduce((sum, g) => sum + g.materials.length, 0);
 
   const totalStockCount = filteredProducts.reduce((sum, p) => sum + p.stockQty, 0);
   const totalStockValuation = filteredProducts.reduce((sum, p) => sum + p.purchasePrice * p.stockQty, 0);
@@ -307,7 +323,35 @@ export const InventoryManager: React.FC = () => {
   const totalRetailValuation = filteredProducts.reduce((sum, p) => sum + (p.salePrice || p.mrp) * p.stockQty, 0);
   const lowStockCount = filteredProducts.filter(isLowStockRow).length;
 
+  // "Model no." of a saved model brings its details, so only the colour is left to enter.
+  const applySavedModel = (modelNo: string): boolean => {
+    if (editingProduct || filledModel === modelNo) return false;
+    const m = savedModel(products, { category: formData.category, brand: formData.brand, modelNo, shopId: formData.shopId || shops[0]?.id });
+    if (!m) return false;
+    setFilledModel(modelNo);
+    setFormData({
+      ...formData,
+      modelNo,
+      brand: formData.brand.trim() || m.brand,
+      name: formData.name.trim() || m.name,
+      color: formData.color === 'Black' ? '' : formData.color,
+      size: !formData.size || formData.size === '52-18-140' ? m.size || '' : formData.size,
+      frameType: m.frameType || formData.frameType,
+      hsnCode: m.hsnCode || formData.hsnCode,
+      gstRate: m.gstRate,
+      purchasePrice: formData.purchasePrice || m.purchasePrice,
+      mrp: formData.mrp || m.mrp,
+      salePrice: formData.salePrice || m.salePrice,
+      minStockAlert: m.minStockAlert,
+      location: m.location || formData.location,
+      baseCurve: m.baseCurve, diameter: m.diameter, packSize: m.packSize,
+      lensType: m.lensType, lensIndex: m.lensIndex, coating: m.coating, powerRange: m.powerRange,
+    });
+    return true;
+  };
+
   const handleOpenAdd = () => {
+    setFilledModel('');
     setShowAddFrameType(false);
     setNewFrameType('');
     setSkuAuto(true);
@@ -814,16 +858,31 @@ export const InventoryManager: React.FC = () => {
 
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
+            <DelayedInput
               type="text"
-              placeholder={t("Search name, brand, barcode...")}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t("Search name, brand, barcode, rack...")}
+              onSearch={setSearchQuery}
               className="w-48 sm:w-60 bg-stone-50 border border-stone-300 text-xs rounded-lg pl-8 pr-3 py-1.5 text-stone-900 outline-none focus:border-amber-600"
             />
           </div>
+          <DelayedInput
+            type="search"
+            list="rack-filter-list"
+            aria-label={t("Search by rack")}
+            placeholder={t("Rack no.")}
+            onSearch={setRackQuery}
+            className="w-32 bg-stone-50 border border-stone-300 text-xs rounded-lg px-3 py-1.5 text-stone-900 outline-none focus:border-amber-600"
+          />
+          <datalist id="rack-filter-list">{racks.map((r) => <option key={r} value={r} />)}</datalist>
         </div>
       </div>
+
+      {oneShop && hiddenCount > 0 && (
+        <p className="text-[11px] text-stone-500">
+          {showUnstocked ? t("Including materials this centre has never stocked.") : t("Only this centre's materials are shown.")}{' '}
+          <button type="button" onClick={() => setShowUnstocked((v) => !v)} className="font-semibold text-amber-800 underline cursor-pointer">{showUnstocked ? t("Hide them") : t("Also show materials never stocked here")}</button>
+        </p>
+      )}
 
       {/* Products Table */}
       <div className="bg-white border border-amber-200/80 rounded-xl overflow-hidden shadow-xs">
@@ -844,7 +903,7 @@ export const InventoryManager: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200">
-              {modelGroups.map((g) => <React.Fragment key={g.key}>
+              {shownGroups.map((g) => <React.Fragment key={g.key}>
               {g.modelNo && <tr className="model-heading bg-amber-50"><td colSpan={10} className="py-2.5 px-4"><div className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="font-bold text-stone-900">{g.brand || t("No brand")} — {t("Model")} {g.modelNo}</span><span className="text-[11px] rounded-full bg-white border border-amber-200 px-2 py-0.5 text-amber-900">{g.category}</span><span className="text-[11px] text-stone-600">{g.materials.length} {isLensCategory(g.category as ProductCategory) ? (g.materials.length === 1 ? t("variant") : t("variants")) : g.category === 'Contact Lens' ? (g.materials.length === 1 ? t("MRP / batch") : t("MRPs / batches")) : (g.materials.length === 1 ? t("colour") : t("colours"))} · {g.materials.reduce((s, m) => s + m.rows.reduce((a, r) => a + r.stockQty, 0), 0)} {t("units")}</span>{(currentUser.role === 'Admin' || currentUser.role === 'Shop Manager') && <button type="button" onClick={() => handleOpenAddColour(g.materials[0].rows[0])} className="ml-auto text-xs font-bold text-emerald-700 inline-flex items-center gap-1"><Plus className="w-3 h-3" />{isLensCategory(g.category as ProductCategory) ? t("Add index / coating") : g.category === 'Contact Lens' ? t("Add MRP / batch") : t("Add colour")}</button>}</div></td></tr>}
               {g.materials.map(({id,rows}) => {
                 const p=rows[0],total=rows.reduce((sum,row)=>sum+row.stockQty,0);
@@ -854,7 +913,7 @@ export const InventoryManager: React.FC = () => {
                   <td data-label={t('Barcode')} className="px-2 font-mono text-xs break-all">{p.barcode}</td>
                   <td data-label={t('Shop Branch')} className="px-2 py-3"><div className="space-y-2">{rows.map(row=><div key={row.id} className="flex items-center gap-2">
                     <button onClick={()=>handleOpenStockAdjust(row)} className="flex items-center justify-between gap-3 w-full px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 hover:border-amber-400" title={t("Adjust this shop's stock")}>
-                      <span className="text-xs whitespace-nowrap">{(shops.find(s=>s.id===row.shopId)?.name || 'Unallocated').split(' - ')[0]}</span><strong className={isLowStockRow(row)?'text-rose-600':row.stockQty===0?'text-stone-400':'text-emerald-700'}>{row.stockQty}</strong>
+                      <span className="text-xs whitespace-nowrap text-left">{(shops.find(s=>s.id===row.shopId)?.name || 'Unallocated').split(' - ')[0]}{row.location && <span className="block text-[10px] text-stone-400">{row.location}</span>}</span><strong className={isLowStockRow(row)?'text-rose-600':row.stockQty===0?'text-stone-400':'text-emerald-700'}>{row.stockQty}</strong>
                     </button>
                     <button disabled={shops.length<2} onClick={()=>handleOpenTransfer(row)} className="p-2 text-stone-500 hover:text-amber-700 disabled:opacity-30 shrink-0" title={t("Transfer from this shop")}><ArrowLeftRight className="w-4 h-4"/></button>
                   </div>)}</div></td>
@@ -873,6 +932,11 @@ export const InventoryManager: React.FC = () => {
               {materialGroups.length===0 && <tr><td colSpan={10} className="p-12 text-center text-stone-500">{t("No materials yet. Create a material once to make it available in every shop.")}</td></tr>}
             </tbody>
           </table>
+          {shownCount < materialGroups.length && (
+            <button type="button" onClick={() => setVisibleCount((n) => n + 200)} className="w-full py-3 text-xs font-bold text-amber-800 hover:bg-amber-50 cursor-pointer">
+              {t("Show more")} ({shownCount} / {materialGroups.length})
+            </button>
+          )}
         </div>
       </div>
 
@@ -993,10 +1057,12 @@ export const InventoryManager: React.FC = () => {
                   type="text"
                   required
                   placeholder={t("e.g. Ray-Ban Aviator Classic Green G-15")}
+                  list="material-names"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full bg-stone-50 border border-stone-300 rounded-lg p-2 text-stone-900 font-medium"
                 />
+                <datalist id="material-names">{savedValues(products, 'name', (p) => p.category === formData.category).map((v) => <option key={v} value={v} />)}</datalist>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
@@ -1021,20 +1087,30 @@ export const InventoryManager: React.FC = () => {
                   <input
                     type="text"
                     placeholder={t("RB-3025 / 1.56 HMC")}
+                    list="material-models"
                     value={formData.modelNo}
-                    onChange={(e) => setFormData({ ...formData, modelNo: e.target.value })}
+                    onChange={(e) => {
+                      // Picking from the dropdown fills the form at once; typing fills it on leaving the box.
+                      const picked = (e.nativeEvent as InputEvent).inputType === 'insertReplacementText' || !(e.nativeEvent as InputEvent).inputType;
+                      if (!picked || !applySavedModel(e.target.value)) setFormData({ ...formData, modelNo: e.target.value });
+                    }}
+                    onBlur={(e) => { applySavedModel(e.target.value); }}
                     className="w-full bg-stone-50 border border-stone-300 rounded-lg p-2 text-stone-900"
                   />
+                  <datalist id="material-models">{savedValues(products, 'modelNo', (p) => p.category === formData.category && (!formData.brand.trim() || (p.brand || '').toLowerCase() === formData.brand.trim().toLowerCase()), 500).map((v) => <option key={v} value={v} />)}</datalist>
+                  {filledModel && filledModel === formData.modelNo && <p className="mt-1 text-[11px] text-emerald-700">{t("Details filled from the saved model. Change the colour and save.")}</p>}
                 </div>
                 {!isLensCategory(formData.category) && <div>
                   <label className="block text-stone-600 mb-1 font-semibold">{formData.category === 'Contact Lens' ? t("Colour / tint (optional)") : t("Color / Shade")}</label>
                   <input
                     type="text"
                     placeholder={t("Matte Black / Clear")}
+                    list="material-colours"
                     value={formData.color}
                     onChange={(e) => setFormData({ ...formData, color: e.target.value })}
                     className="w-full bg-stone-50 border border-stone-300 rounded-lg p-2 text-stone-900"
                   />
+                  <datalist id="material-colours">{savedValues(products, 'color').map((v) => <option key={v} value={v} />)}</datalist>
                 </div>}
               </div>
               {isLensCategory(formData.category) ? (
@@ -1152,6 +1228,7 @@ export const InventoryManager: React.FC = () => {
                   <input
                     type="text"
                     placeholder={t("52-18-140 / 8.5 BC")}
+                    list="material-sizes"
                     value={formData.size}
                     onChange={(e) => setFormData({ ...formData, size: e.target.value })}
                     className="w-full bg-stone-50 border border-stone-300 rounded-lg p-2 text-stone-900"
@@ -1246,10 +1323,13 @@ export const InventoryManager: React.FC = () => {
                   <input
                     type="text"
                     placeholder={t("Rack A-1, Drawer 3")}
+                    list="material-racks"
                     value={formData.location}
                     onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                     className="w-full bg-stone-50 border border-stone-300 rounded-lg p-2 text-stone-900"
                   />
+                  <datalist id="material-racks">{racks.map((v) => <option key={v} value={v} />)}</datalist>
+                  <datalist id="material-sizes">{savedValues(products, 'size').map((v) => <option key={v} value={v} />)}</datalist>
                 </div>
               </div>
 

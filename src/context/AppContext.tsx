@@ -224,6 +224,7 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+const NO_STAFF: never[] = [];
 const localDate = () => new Date().toLocaleDateString('en-CA');
 
 const LOCAL_STORAGE_KEY = 'JIYA_OPTICALS_ERP_V2';
@@ -387,7 +388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; ownerId?: string
     [LOCAL_STORAGE_KEY + '_doctors']: doctors,
     // `staff` is reserved by the cloud workspace schema but has no UI yet; send an
     // empty array so optical_team_save's array validation for every key still passes.
-    [LOCAL_STORAGE_KEY + '_staff']: [],
+    [LOCAL_STORAGE_KEY + '_staff']: NO_STAFF,
     [LOCAL_STORAGE_KEY + '_expenses']: expenses,
     [LOCAL_STORAGE_KEY + '_purchases']: purchases,
     [LOCAL_STORAGE_KEY + '_wa_templates']: whatsappTemplates,

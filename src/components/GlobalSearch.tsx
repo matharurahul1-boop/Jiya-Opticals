@@ -1,6 +1,7 @@
 import { t } from '../lib/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
+import { isStockedHere } from '../lib/inventoryView';
 import { useApp } from '../context/AppContext';
 
 interface Props {
@@ -31,6 +32,7 @@ export const GlobalSearch: React.FC<Props> = ({ placeholder = 'Search invoice, m
   }, []);
 
   const q = searchQuery.trim().toLowerCase();
+  const usedIds = new Set(q ? invoices.flatMap((i) => i.items.map((it) => it.productId)) : []);
   const matchedInvoices = q
     ? invoices
         .filter(
@@ -43,6 +45,7 @@ export const GlobalSearch: React.FC<Props> = ({ placeholder = 'Search invoice, m
     : [];
   const matchedProducts = q
     ? products
+        .filter((p) => isStockedHere(p, usedIds))
         .filter(
           (p) =>
             p.name.toLowerCase().includes(q) ||

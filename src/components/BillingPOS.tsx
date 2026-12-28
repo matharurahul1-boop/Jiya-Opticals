@@ -24,6 +24,7 @@ import {
   User, 
   UserPlus 
 } from 'lucide-react';
+import { isStockedHere } from '../lib/inventoryView';
 import { useApp } from '../context/AppContext';
 import { resolveUpiQr } from '../lib/upiQr';
 import { PRODUCT_CATEGORIES } from '../lib/gst';
@@ -58,7 +59,8 @@ export const BillingPOS: React.FC = () => {
     invoiceBeingEdited,
     cancelEditInvoice,
     replaceInvoice,
-    setActiveTab
+    setActiveTab,
+    invoices,
   } = useApp();
 
   // Customer State
@@ -314,7 +316,8 @@ export const BillingPOS: React.FC = () => {
   }, [showUpiModal, upiAmount, storeProfile.upiId, storeProfile.upiName, storeProfile.upiQrDataUrl]);
 
   // Filtered Products Catalog for POS Grid
-  const filteredProducts = products.filter((p) => {
+  const usedIds = new Set(invoices.flatMap((i) => i.items.map((it) => it.productId)));
+  const filteredProducts = products.filter((p) => isStockedHere(p, usedIds)).filter((p) => {
     const matchesCategory = selectedCategory === 'All' || p.category === selectedCategory;
     const matchesSearch =
       productSearch === '' ||

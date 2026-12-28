@@ -91,6 +91,30 @@ export const CustomerCRM: React.FC = () => {
     catch (e) { await ask({ title: 'Could not delete this client', notice: true, body: <p>{e instanceof Error ? e.message : 'Please try again.'}</p> }); }
   };
 
+  // One bill can be removed from a client's history without touching the client.
+  const canDeleteBills = currentUser.role === 'Admin' || currentUser.role === 'Shop Manager';
+  const handleDeleteBill = async (inv: Invoice) => {
+    const ok = await ask({
+      title: `Delete bill ${inv.invoiceNo}?`,
+      danger: true,
+      confirmLabel: 'Delete bill',
+      body: (
+        <>
+          <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-1.5">
+            <Row label="Client" value={inv.customerName} strong />
+            <Row label="Date" value={inv.date} />
+            <Row label="Amount" value={`₹${inv.netPayable}`} />
+          </div>
+          <p>Its items go back into stock, their tags are freed, and sales totals and the client's balance are adjusted.</p>
+          <p className="text-stone-500">This cannot be undone.</p>
+        </>
+      ),
+    });
+    if (!ok) return;
+    try { deleteInvoice(inv.id); }
+    catch (e) { await ask({ title: 'Could not delete this bill', notice: true, body: <p>{e instanceof Error ? e.message : 'Please try again.'}</p> }); }
+  };
+
   const copyInvoice = async (invoice: Invoice) => {
     setCopyingInvoice(invoice.id);
     setInvoiceFeedback('');
@@ -698,10 +722,15 @@ export const CustomerCRM: React.FC = () => {
                           <div className="font-bold text-stone-900">{inv.invoiceNo}</div>
                           <div className="text-[10px] text-stone-500">{inv.date} • {inv.orderStatus}</div>
                         </div>
-                        <div className="text-right">
+                        <div className="text-right ml-auto">
                           <div className="font-bold text-stone-900">₹{inv.netPayable}</div>
                           <span className="text-[10px] text-amber-800 underline">{t("View Bill")}</span>
                         </div>
+                        {canDeleteBills && (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); void handleDeleteBill(inv); }} aria-label={`${t("Delete bill")} ${inv.invoiceNo}`} title={t("Delete bill")} className="ml-2 p-2 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
