@@ -564,7 +564,7 @@ export const BillingPOS: React.FC = () => {
 
         {/* Barcode Quick Entry & Camera Scan Button */}
         <div className="flex items-center space-x-2">
-          <button type="button" onClick={() => setShowManualItem(true)} className="px-3 py-2 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold whitespace-nowrap">+ Lens / manual item</button>
+          <button type="button" onClick={() => setShowManualItem(true)} className="px-3 py-2 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold whitespace-nowrap">+ Frame / lens (manual)</button>
           <button
             type="button"
             id="btn-pos-camera-scan"
