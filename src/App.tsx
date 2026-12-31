@@ -29,12 +29,15 @@ import { ManualEmailModal } from './components/ManualEmailModal';
 import { FloatingMenu } from './components/FloatingMenu';
 import { GuideModal } from './components/GuideModal';
 import { FestiveProvider } from '@handysolver/festive';
+import { NewYearDesktopBar, useNewYear } from './components/NewYear';
 
 // Which festival is on comes from the shared Festival API (the festival-api project). If it can't be reached, nothing shows.
 const FESTIVAL_API_URL = import.meta.env.VITE_FESTIVAL_API_URL || 'https://festival-api-coral.vercel.app';
 
 const MainLayout: React.FC = () => {
   const { activeTab, canAccessTab, shops, currentUser, selectedShopFilter, setSelectedShopFilter, ownerId, saveStatus } = useApp();
+  // New Year has its own gold top bar, so the shared festival effects stay off then (and until we know which day it is).
+  const newYear = useNewYear(FESTIVAL_API_URL, 'jiya-opticals');
   // Staff see one shop's stock at a time (only the admin has the all-shops view), so they pick the shop first.
   const needsShop = shops.length > 1 && selectedShopFilter === 'all' && ['billing', 'eyetesting', 'customers', 'followups', ...(currentUser.role === 'Admin' ? [] : ['inventory'])].includes(activeTab);
   if (!shops.length) return <div className="min-h-screen bg-[#f4f8f8]">
@@ -43,10 +46,11 @@ const MainLayout: React.FC = () => {
   </div>;
 
   return (
-    <FestiveProvider app="jiya-opticals" apiUrl={FESTIVAL_API_URL} theme="light">
+    <FestiveProvider app="jiya-opticals" apiUrl={FESTIVAL_API_URL} theme="light" disabled={!newYear.checked || !!newYear.year}>
     <div className="h-screen overflow-hidden bg-[#f4f8f8] text-stone-900 flex flex-col font-sans selection:bg-amber-500 selection:text-white">
       {/* Slim top strip on phones only */}
-      <MobileTopBar />
+      <MobileTopBar newYear={newYear.year} />
+      {newYear.year && <NewYearDesktopBar year={newYear.year} />}
 
       {/* Body Area with Sidebar and Dynamic Tab Content */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
